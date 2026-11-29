@@ -59,6 +59,9 @@ export const createInitialGradeData = (grade: GradeId, defaults?: any): GradeDat
     students: [],
     timetable: createInitialTimetable(),
     placement: {},
+    // 비워 두지 않으면 학년을 바꾸거나 초기화할 때 앞 상태의 좌석 배정·고정 칸이 그대로 남습니다.
+    studentPlacements: {},
+    lockedCells: {},
     slotRoomCapacity: {},
     slotBanLabels: {},
     slotBanLabelStyle: {},
@@ -388,6 +391,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const initial = createInitialState();
     set(initial);
     await clearStateIdb();
+    // 오프라인판은 save 폴더의 파일을 읽어 시작합니다. 비워 두지 않으면 껐다 켤 때 옛 자료가 돌아옵니다.
+    try { await window.electronAPI?.saveFile('_auto_save_state.json', JSON.stringify(initial)); } catch { /* 웹에는 없습니다 */ }
     setStoreInitialized(true);
   },
 

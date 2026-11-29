@@ -68,11 +68,26 @@ let override: BackupStore | null = null;
 export const setBackupStore = (s: BackupStore | null) => { override = s; };
 const store = (): BackupStore => override ?? electronStore() ?? idbStore;
 
-export async function listBackups(): Promise<BackupEntry[]> {
+const PREV_INDEX_KEY = '_autosave_index_prev';
+
+const parseIndex = (raw: string | null): BackupEntry[] | null => {
+  if (!raw) return null;
   try {
-    const raw = await store().read(INDEX_KEY);
-    const list = raw ? (JSON.parse(raw) as BackupEntry[]) : [];
-    return Array.isArray(list) ? list : [];
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? (list as BackupEntry[]) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 기록 목록. 목록 파일이 깨졌으면(USB 를 쓰는 중에 뽑는 등) 바로 앞 목록으로 대신합니다.
+ * 빈 목록으로 덮어쓰면 그동안의 기록을 모두 잃기 때문입니다.
+ */
+export async function listBackups(): Promise<BackupEntry[]> {
+  const s = store();
+  try {
+    return parseIndex(await s.read(INDEX_KEY)) ?? parseIndex(await s.read(PREV_INDEX_KEY)) ?? [];
   } catch {
     return [];
   }
@@ -84,9 +99,7 @@ const byteLength = (s: string) => new TextEncoder().encode(s).length;
  * 내용 지문(FNV-1a). 화면 선택 상태(ui)는 빼고 셉니다. 고사실을 눌러 보기만 해도
  * 새 기록이 쌓이면 안 되기 때문입니다. 수정 시각도 뺍니다. 저장할 때마다 바뀝니다.
  */
-const contentHash = (state: AppState): string => {
-  const { ui: _ui, ...rest } = state as AppState & { ui?: unknown };
-  const json = JSON.stringify({ ...rest, meta: { ...rest.meta, updatedAt: undefined } });
+const contentHash = (json: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < json.length; i++) {
     h ^= json.charCodeAt(i);
@@ -100,13 +113,24 @@ const contentHash = (state: AppState): string => {
  * force 를 주면 같아도 쌓습니다 (초기화 직전처럼 꼭 남겨야 할 때).
  * 쌓은 기록을 돌려주고, 건너뛰면 null.
  */
-export async function takeBackup(state: AppState, opts: { force?: boolean; reason?: string } = {}): Promise<BackupEntry | null> {
+export function takeBackup(state: AppState, opts: { force?: boolean; reason?: string } = {}): Promise<BackupEntry | null> {
+  // 한 번에 하나씩. 2분 저장과 초기화·되돌리기 직전 저장이 겹치면 목록을 서로 덮어씁니다.
+  const run = queue.then(() => takeBackupNow(state, opts));
+  queue = run.catch(() => undefined);
+  return run;
+}
+let queue: Promise<unknown> = Promise.resolve();
+
+async function takeBackupNow(state: AppState, opts: { force?: boolean; reason?: string }): Promise<BackupEntry | null> {
   const s = store();
   const list = await listBackups();
-  const hash = contentHash(state);
+  // 화면 선택 상태(ui)와 수정 시각은 지문에서 뺍니다. 고사실을 눌러 보기만 해도 새 기록이 쌓이면 안 됩니다.
+  // 지문용 문자열을 그대로 저장합니다(되살릴 때 ui 는 처음 상태로). 큰 자료를 두 번 펼치지 않으려고요.
+  const { ui: _ui, ...rest } = state as AppState & { ui?: unknown };
+  const data = JSON.stringify({ ...rest, meta: { ...rest.meta, updatedAt: undefined } });
+  const hash = contentHash(data);
   if (!opts.force && list.length > 0 && list[list.length - 1].hash === hash) return null;
 
-  const data = JSON.stringify(state);
   const now = new Date();
   const entry: BackupEntry = {
     id: now.toISOString().replace(/[-:.TZ]/g, '') + Math.random().toString(36).slice(2, 6),
@@ -122,18 +146,29 @@ export async function takeBackup(state: AppState, opts: { force?: boolean; reaso
 
   // 100MB 를 넘으면 오래된 것부터 지웁니다. 방금 것 하나는 남깁니다.
   let total = next.reduce((n, e) => n + e.size, 0);
+  const dropped: BackupEntry[] = [];
   while (total > AUTO_BACKUP_LIMIT_BYTES && next.length > 1) {
     const old = next.shift()!;
     total -= old.size;
+    dropped.push(old);
+  }
+  // 목록을 먼저 바꾸고(앞 목록은 따로 남김) 그다음 파일을 지웁니다.
+  // 순서가 거꾸로면 목록이 지워진 파일을 가리킬 수 있습니다.
+  await s.write(PREV_INDEX_KEY, JSON.stringify(list));
+  await s.write(INDEX_KEY, JSON.stringify(next));
+  for (const old of dropped) {
     try { await s.remove(itemKey(old.id)); } catch { /* 이미 없으면 그만입니다 */ }
   }
-  await s.write(INDEX_KEY, JSON.stringify(next));
   return entry;
 }
 
 export async function loadBackup(id: string): Promise<AppState | null> {
   const raw = await store().read(itemKey(id));
-  return raw ? (JSON.parse(raw) as AppState) : null;
+  if (!raw) return null;
+  const saved = JSON.parse(raw) as AppState;
+  // 저장할 때 뺀 화면 선택 상태를 처음 상태로 채웁니다.
+  return saved.ui ? saved : { ...saved, ui: { selectedTimetableSlot: null, selectedPlacementCell: null,
+    report: { day: null, period: null, room: null, ban: null, studentIdx: null, labelSelection: [] } } };
 }
 
 /**

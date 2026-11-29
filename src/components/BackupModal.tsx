@@ -27,12 +27,20 @@ export const BackupModal: React.FC<{ onClose: () => void; onRestored?: (msg: str
     if (!window.confirm(`${when(e.at)} 상태로 되돌릴까요?\n지금 상태는 자동 저장 기록에 따로 남겨 둡니다.`)) return;
     setBusy(true);
     try {
-      const data = await loadBackup(e.id);
-      if (!data) { window.alert('이 기록을 읽지 못했습니다. 지워졌을 수 있습니다.'); return; }
-      await takeBackup(useAppStore.getState(), { force: true, reason: '되돌리기 전' });
+      let data;
+      try { data = await loadBackup(e.id); } catch { data = null; }
+      if (!data) { window.alert('이 기록을 읽지 못했습니다. 지워졌거나 파일이 깨졌을 수 있습니다.'); return; }
+      // 지금 상태를 남기지 못해도(저장 공간 부족 등) 되돌리기는 할 수 있게 묻습니다.
+      try {
+        await takeBackup(useAppStore.getState(), { force: true, reason: '되돌리기 전' });
+      } catch {
+        if (!window.confirm('지금 상태를 자동 저장 기록에 남기지 못했습니다(저장 공간 부족일 수 있습니다).\n그래도 되돌릴까요?')) return;
+      }
       await loadSavedState(data);
       onRestored?.(`${when(e.at)} 상태로 되돌렸습니다.`);
       onClose();
+    } catch (err) {
+      window.alert('되돌리지 못했습니다: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }

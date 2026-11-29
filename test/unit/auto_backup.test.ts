@@ -46,3 +46,25 @@ describe('자동 저장 기록', () => {
     expect(mem.has(`_autosave_${ids[4]}`)).toBe(true);
   });
 });
+
+describe('자동 저장 기록이 꼬이지 않게', () => {
+  it('동시에 저장해도 둘 다 목록에 남는다', async () => {
+    await Promise.all([
+      takeBackup(state({ neis: [1] })),
+      takeBackup(state({ neis: [2] }), { force: true, reason: '초기화 전' }),
+    ]);
+    expect((await listBackups()).length).toBe(2);
+  });
+
+  it('목록 파일이 깨지면 바로 앞 목록으로 대신한다', async () => {
+    await takeBackup(state({ neis: [1] }));
+    await takeBackup(state({ neis: [2] }));
+    mem.set('_autosave_index', '{"깨진');
+    expect((await listBackups()).length).toBe(1);
+  });
+
+  it('되살리면 빠진 화면 선택 상태(ui)를 처음 상태로 채운다', async () => {
+    const e = (await takeBackup(state({ neis: ['a'] })))!;
+    expect((await loadBackup(e.id))!.ui.report.room).toBeNull();
+  });
+});

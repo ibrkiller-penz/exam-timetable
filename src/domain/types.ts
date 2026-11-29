@@ -362,11 +362,18 @@ export const gradeTheme = (g: GradeId): AppTheme => (g === '1' ? 'green' : g ===
  * 학년 칸, 과정(`2학년/`), 강의실(`1(2학년 1반)`), 네 자리 반 번호(`2101`) 순으로 봅니다.
  */
 export const gradeOfRow = (r: { grade?: string; track?: string; room?: string; ban?: string }): GradeId | null => {
-  const own = String(r.grade || '').trim();
+  // '2', '2학년' 모두 받습니다.
+  const own = String(r.grade || '').trim().charAt(0);
   if (isGradeId(own)) return own;
-  for (const g of GRADES) {
-    if (String(r.track || '').includes(`${g}학년`) || String(r.room || '').includes(`${g}학년`) ||
-        new RegExp(`^${g}[0-9]{3}`).test(String(r.ban || ''))) return g;
+  // 단서 종류를 차례로 봅니다. 한 단서 안에서만 학년을 견줍니다.
+  const clues: Array<(g: GradeId) => boolean> = [
+    g => String(r.track || '').includes(`${g}학년`),
+    g => String(r.room || '').includes(`${g}학년`),
+    g => new RegExp(`^${g}[0-9]{3}`).test(String(r.ban || '')),
+  ];
+  for (const clue of clues) {
+    const hit = GRADES.find(clue);
+    if (hit) return hit;
   }
   return null;
 };

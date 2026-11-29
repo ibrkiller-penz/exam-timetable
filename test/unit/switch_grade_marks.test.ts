@@ -85,3 +85,32 @@ describe('학년별 초기화', () => {
     expect(useAppStore.getState().activeGrade).toBe('3');
   });
 });
+
+describe('학년 전환·초기화 때 좌석 배정이 새지 않는다', () => {
+  it('2학년 좌석 배정·고정 칸이 1학년으로 따라가지 않고, 초기화하면 비워진다', () => {
+    useAppStore.getState().switchGrade('2');
+    useAppStore.setState({ studentPlacements: { 1: { '1반-1': 'r1' } }, lockedCells: { 1: { r1: true } } });
+    const g1 = { ...useAppStore.getState().gradeData['1'] };
+    delete g1.studentPlacements; delete g1.lockedCells; // 이번 판 전에 만들어진 1학년 자료
+    useAppStore.setState({ gradeData: { ...useAppStore.getState().gradeData, '1': g1 } });
+    useAppStore.getState().resetGrade('1');
+    useAppStore.getState().switchGrade('1');
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+
+    useAppStore.getState().switchGrade('2');
+    expect(useAppStore.getState().studentPlacements).toEqual({ 1: { '1반-1': 'r1' } });
+    useAppStore.getState().resetGrade('2');
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+  });
+});
+
+describe('학년 판정', () => {
+  it("학년 칸이 '2학년' 이어도, 강의실보다 과정 단서를 먼저 본다", async () => {
+    const { gradeOfRow } = await import('../../src/domain/types');
+    expect(gradeOfRow({ grade: '2학년' })).toBe('2');
+    expect(gradeOfRow({ grade: '', track: '2학년', room: '1(1학년 3반)' })).toBe('2');
+    expect(gradeOfRow({ grade: '', ban: '3105' })).toBe('3');
+  });
+});
