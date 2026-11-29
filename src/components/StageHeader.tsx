@@ -1,5 +1,6 @@
 import React from 'react';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
+import { GRADE_STYLE } from './gradeStyle';
 import { useAppStore } from '../store/appStore';
 
 interface StageHeaderProps {
@@ -45,7 +46,7 @@ export const StageHeader: React.FC<StageHeaderProps> = ({
           <div>
             <div className="flex items-center gap-3">
               <span className={`px-2.5 py-0.5 rounded-lg text-white font-black text-xs whitespace-nowrap ${
-                activeGrade === '3' ? 'bg-[#9b1c1c]' : 'bg-[#005691]'
+                GRADE_STYLE[activeGrade].active
               }`}>
                 {activeGrade}학년
               </span>

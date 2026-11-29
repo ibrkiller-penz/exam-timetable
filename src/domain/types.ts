@@ -347,7 +347,29 @@ export interface Stages {
   step8?: boolean;
   [key: string]: boolean | undefined;
 }
-export type GradeId = '2' | '3';
+export type GradeId = '1' | '2' | '3';
+
+/** 다루는 학년. 학년 탭·자료 칸이 이 순서를 따릅니다. */
+export const GRADES: GradeId[] = ['1', '2', '3'];
+
+export const isGradeId = (v: unknown): v is GradeId => v === '1' || v === '2' || v === '3';
+
+/** 학년마다 정해 둔 화면 색. 1학년 초록, 2학년 파랑, 3학년 빨강. */
+export const gradeTheme = (g: GradeId): AppTheme => (g === '1' ? 'green' : g === '3' ? 'red' : 'blue');
+
+/**
+ * 나이스 한 줄이 몇 학년 것인지. 모르면 null.
+ * 학년 칸, 과정(`2학년/`), 강의실(`1(2학년 1반)`), 네 자리 반 번호(`2101`) 순으로 봅니다.
+ */
+export const gradeOfRow = (r: { grade?: string; track?: string; room?: string; ban?: string }): GradeId | null => {
+  const own = String(r.grade || '').trim();
+  if (isGradeId(own)) return own;
+  for (const g of GRADES) {
+    if (String(r.track || '').includes(`${g}학년`) || String(r.room || '').includes(`${g}학년`) ||
+        new RegExp(`^${g}[0-9]{3}`).test(String(r.ban || ''))) return g;
+  }
+  return null;
+};
 
 export interface GradeData {
   meta: AppMeta;

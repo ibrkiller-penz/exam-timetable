@@ -7,11 +7,15 @@ import { onSyncStatusChange, CloudSyncStatus, saveCloudImmediately } from '../do
 import { downloadJson } from '../utils/download';
 import { electronBridge, isElectron, isLocal } from '../utils/electronBridge';
 import { watchForNewVersion } from '../utils/versionCheck';
-import { AppTheme } from '../domain/types';
+import { AppTheme, GRADES, GradeId } from '../domain/types';
+import { GRADE_STYLE } from './gradeStyle';
+import { BackupModal } from './BackupModal';
+import { startAutoBackup, takeBackup } from '../store/autoBackup';
+import { isStoreFullyInitialized } from '../store/persistence';
 import {
   FileSpreadsheet, Settings, Calendar, Layers, CheckSquare, Users,
   Clock, Grid, ClipboardList, Printer, Download, Upload, RotateCcw,
-  Sparkles, CheckCircle2, Cloud, FolderOpen, Save, Palette, UserCheck, X
+  Sparkles, CheckCircle2, Cloud, FolderOpen, Save, Palette, UserCheck, X, History
 } from 'lucide-react';
 
 interface AppShellProps {
@@ -28,7 +32,7 @@ const THEME_COLORS: Record<AppTheme, { label: string; primary: string; dot: stri
 
 export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, children }) => {
   const store = useAppStore();
-  const { meta, stages, settings, updateSettings, setTitle, resetAll, loadSavedState } = store;
+  const { meta, stages, settings, updateSettings, setTitle, resetAll, resetGrade, loadSavedState } = store;
 
   const theme: AppTheme = settings.theme || 'blue';
   const tc = THEME_COLORS[theme];
@@ -54,6 +58,12 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, chi
   useEffect(() => watchForNewVersion(() => setNewVersion(true)), []);
   const [showFileManager, setShowFileManager] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  /** 초기화할 범위. 학년 하나 또는 전체. 기본은 보고 있는 학년입니다. */
+  const [resetScope, setResetScope] = useState<GradeId | 'all'>('2');
+  const [showBackups, setShowBackups] = useState(false);
+
+  // 2분마다 자동 저장 기록을 쌓습니다(바뀐 것이 있을 때만). 100MB 를 넘으면 오래된 것부터 지웁니다.
+  useEffect(() => startAutoBackup(() => useAppStore.getState(), isStoreFullyInitialized), []);
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('saved');
   const [saveFiles, setSaveFiles] = useState<string[]>([]);
   const [currentFilename, setCurrentFilename] = useState<string>('');
@@ -265,37 +275,28 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, chi
           </div>
         </div>
 
-        {/* 학년 전환 탭 (2학년 / 3학년) */}
+        {/* 학년 전환 탭 (1·2·3학년) */}
         <div className="p-3 bg-slate-50 border-b border-gray-200">
           <div className="text-[11.5px] font-bold text-slate-500 mb-1.5 flex items-center justify-between">
             <span>대상 학년 선택</span>
             <span className="text-[11px] text-[#005691] font-extrabold">{store.activeGrade || '2'}학년 작업 중</span>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => store.switchGrade('2')}
-              className={`py-2 px-3 rounded-lg text-[14.5px] font-black flex items-center justify-center gap-1.5 transition-all ${
-                (store.activeGrade || '2') === '2'
-                  ? 'bg-[#005691] text-white shadow-md scale-102'
-                  : 'text-slate-700 hover:bg-white/60'
-              }`}
-            >
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-300"></span>
-              2학년
-            </button>
-            <button
-              type="button"
-              onClick={() => store.switchGrade('3')}
-              className={`py-2 px-3 rounded-lg text-[14.5px] font-black flex items-center justify-center gap-1.5 transition-all ${
-                store.activeGrade === '3'
-                  ? 'bg-[#9b1c1c] text-white shadow-md scale-102'
-                  : 'text-slate-700 hover:bg-white/60'
-              }`}
-            >
-              <span className="w-2.5 h-2.5 rounded-full bg-red-300"></span>
-              3학년
-            </button>
+          <div className="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1 rounded-xl">
+            {GRADES.map(g => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => store.switchGrade(g)}
+                className={`py-2 px-2 rounded-lg text-[14.5px] font-black flex items-center justify-center gap-1.5 transition-all ${
+                  (store.activeGrade || '2') === g
+                    ? `${GRADE_STYLE[g].active} text-white shadow-md scale-102`
+                    : 'text-slate-700 hover:bg-white/60'
+                }`}
+              >
+                <span className={`w-2.5 h-2.5 rounded-full ${GRADE_STYLE[g].dot}`}></span>
+                {g}학년
+              </button>
+            ))}
           </div>
         </div>
 
@@ -384,6 +385,13 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, chi
               >
                 <FolderOpen className="w-3.5 h-3.5" style={{ color: p }} /> 저장 파일 목록 열기
               </button>
+              <button
+                onClick={() => setShowBackups(true)}
+                className="w-full px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-xl flex items-center justify-center gap-2 font-bold transition border border-gray-200 text-[15px]"
+                title="2분마다 저장한 기록에서 되돌립니다"
+              >
+                <History className="w-3.5 h-3.5" style={{ color: p }} /> 자동 저장 기록
+              </button>
             </>
           ) : (
             <>
@@ -408,6 +416,13 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, chi
                   <input type="file" accept=".json" onChange={handleLoadJson} className="hidden" />
                 </label>
               </div>
+              <button
+                onClick={() => setShowBackups(true)}
+                className="w-full px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-xl flex items-center justify-center gap-2 font-bold transition border border-gray-200 text-[15px]"
+                title="2분마다 저장한 기록에서 되돌립니다"
+              >
+                <History className="w-3.5 h-3.5" style={{ color: p }} /> 자동 저장 기록
+              </button>
             </>
           )}
 
@@ -419,7 +434,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, chi
               <Settings className="w-4 h-4" /> 설정
             </button>
             <button
-              onClick={() => setConfirmReset(true)}
+              onClick={() => { setResetScope(store.activeGrade || '2'); setConfirmReset(true); }}
               className="flex items-center gap-1 text-[15px] py-1 px-2 rounded-lg transition font-bold"
               style={{ color: p }}
             >
@@ -435,32 +450,22 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, chi
           <div className="flex items-center gap-3.5">
             {/* 상단 학년 퀵 전환 스위처 */}
             <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-300 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => store.switchGrade('2')}
-                className={`px-3 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all ${
-                  (store.activeGrade || '2') === '2'
-                    ? 'bg-[#005691] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-                title="2학년 작업 공간으로 전환 (파란색 테마)"
-              >
-                <span className="w-2 h-2 rounded-full bg-blue-300"></span>
-                2학년
-              </button>
-              <button
-                type="button"
-                onClick={() => store.switchGrade('3')}
-                className={`px-3 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all ${
-                  store.activeGrade === '3'
-                    ? 'bg-[#9b1c1c] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-                title="3학년 작업 공간으로 전환 (붉은색 테마)"
-              >
-                <span className="w-2 h-2 rounded-full bg-red-300"></span>
-                3학년
-              </button>
+              {GRADES.map(g => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => store.switchGrade(g)}
+                  className={`px-3 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all ${
+                    (store.activeGrade || '2') === g
+                      ? `${GRADE_STYLE[g].active} text-white shadow-xs`
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                  title={`${g}학년 작업 공간으로 전환 (${GRADE_STYLE[g].label} 테마)`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${GRADE_STYLE[g].dot}`}></span>
+                  {g}학년
+                </button>
+              ))}
             </div>
 
             {isEditingTitle ? (
@@ -543,10 +548,36 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onTabChange, chi
       {confirmReset && (
         <ConfirmModal
           isOpen={true}
-          title="새로 시작 (초기화)"
-          message="모든 작업 데이터를 삭제하고 처음 상태로 되돌릴까요? 현재 저장되지 않은 데이터는 사라집니다."
-          onConfirm={() => { resetAll(); setConfirmReset(false); setCurrentFilename(''); }}
+          title="초기화"
+          message={'고른 범위의 작업 데이터를 지우고 처음 상태로 되돌립니다.\n지우기 직전 상태는 [자동 저장 기록]에 남겨 두므로 되돌릴 수 있습니다.'}
+          confirmText={resetScope === 'all' ? '전체 초기화' : `${resetScope}학년 초기화`}
+          cancelText="취소"
+          extra={
+            <div className="grid grid-cols-2 gap-2">
+              {[...GRADES, 'all' as const].map(sc => (
+                <label key={sc} className={`flex items-center gap-2 px-3 py-2 rounded-lg border cursor-pointer text-[15.5px] font-bold ${resetScope === sc ? 'border-[#005691] bg-[#e6f1f8]' : 'border-gray-200'}`}>
+                  <input type="radio" name="reset-scope" checked={resetScope === sc} onChange={() => setResetScope(sc)} />
+                  {sc === 'all' ? '전체 (모든 학년)' : `${sc}학년만${sc === (store.activeGrade || '2') ? ' (지금 학년)' : ''}`}
+                </label>
+              ))}
+            </div>
+          }
+          onConfirm={async () => {
+            const scope = resetScope;
+            setConfirmReset(false);
+            try { await takeBackup(useAppStore.getState(), { force: true, reason: scope === 'all' ? '전체 초기화 전' : `${scope}학년 초기화 전` }); }
+            catch (e) { console.warn('초기화 전 저장 실패:', e); }
+            if (scope === 'all') { await resetAll(); setCurrentFilename(''); }
+            else resetGrade(scope);
+          }}
           onCancel={() => setConfirmReset(false)}
+        />
+      )}
+
+      {showBackups && (
+        <BackupModal
+          onClose={() => setShowBackups(false)}
+          onRestored={msg => window.alert(msg)}
         />
       )}
 

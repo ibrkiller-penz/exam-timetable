@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { useAppStore } from '../store/appStore';
+import { useAppStore, splitRowsByGrade } from '../store/appStore';
+import { GRADES } from '../domain/types';
+import { GRADE_STYLE } from '../components/gradeStyle';
 import { StageHeader } from '../components/StageHeader';
 import { StepHelp } from '../components/StepHelp';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -35,25 +37,24 @@ export const Step1Neis: React.FC = () => {
       const buffer = await file.arrayBuffer();
       const res = await parseNeisFile(buffer);
 
-      // 2학년과 3학년 데이터가 모두 들어있는지 분석
-      const g2Rows = res.rows.filter(r => String(r.grade || '').trim() === '2' || String(r.track || '').includes('2학년') || String(r.room || '').includes('2학년') || /^[2][0-9]{3}/.test(String(r.ban)));
-      const g3Rows = res.rows.filter(r => String(r.grade || '').trim() === '3' || String(r.track || '').includes('3학년') || String(r.room || '').includes('3학년') || /^[3][0-9]{3}/.test(String(r.ban)));
+      // 여러 학년 자료가 함께 들어 있는지 봅니다.
+      const byGrade = splitRowsByGrade(res.rows);
+      const present = GRADES.filter(g => byGrade[g].length > 0);
 
-      if (g2Rows.length > 0 && g3Rows.length > 0) {
-        // 2, 3학년 통합 파일인 경우 -> 각 학년으로 자동 분리 적재
+      if (present.length >= 2) {
+        // 여러 학년 통합 파일 -> 학년별로 나눠 각 작업 공간에 적재
         importCombinedNeis(res.rows, file.name);
+        const counts = present.map(g => `${g}학년(${byGrade[g].length.toLocaleString()}건)`).join(', ');
         setAlertModal({
           isOpen: true,
-          message: `✨ 2학년(${g2Rows.length.toLocaleString()}건)과 3학년(${g3Rows.length.toLocaleString()}건) 데이터가 모두 감지되었습니다!\n\n각 학년 작업 공간에 자동으로 분리 저장되었습니다. 상단의 [2학년] / [3학년] 탭을 눌러 각 학년의 과목현황 및 시간표를 확인하세요.`
+          message: `✨ ${counts} 데이터가 감지되었습니다!\n\n각 학년 작업 공간에 자동으로 분리 저장되었습니다. 상단의 학년 탭을 눌러 각 학년의 과목현황 및 시간표를 확인하세요.`
         });
         return;
       }
 
-      // 만약 3학년 자료만 들어있는데 현재 2학년이 선택되어 있다면 3학년으로 자동 전환
-      if (g3Rows.length > 0 && g2Rows.length === 0 && (activeGrade || '2') !== '3') {
-        switchGrade('3');
-      } else if (g2Rows.length > 0 && g3Rows.length === 0 && (activeGrade || '2') !== '2') {
-        switchGrade('2');
+      // 한 학년 자료만 있으면 그 학년 작업 공간으로 옮겨 적재합니다.
+      if (present.length === 1 && (activeGrade || '2') !== present[0]) {
+        switchGrade(present[0]);
       }
 
       if (neis && neis.length > 0) {
@@ -244,7 +245,7 @@ export const Step1Neis: React.FC = () => {
               <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-gray-200 shadow-2xs font-black text-[15px]">
                 <span className="text-slate-600 font-bold">작업 대상:</span>
                 <span className={`px-2.5 py-0.5 rounded-lg text-white font-black text-sm ${
-                  (activeGrade || '2') === '3' ? 'bg-[#9b1c1c]' : 'bg-[#005691]'
+                  GRADE_STYLE[activeGrade || '2'].active
                 }`}>
                   {activeGrade || '2'}학년
                 </span>
@@ -255,7 +256,7 @@ export const Step1Neis: React.FC = () => {
                   ? 'bg-gray-50 text-[#0f172a] cursor-not-allowed'
                   : 'bg-[#005691] hover:bg-[#005691] text-white active:scale-95'
               }`}>
-                <Upload className="w-5 h-5" /> 나이스 엑셀 파일 선택 (2·3학년 통합 지원)
+                <Upload className="w-5 h-5" /> 나이스 엑셀 파일 선택 (1·2·3학년 통합 지원)
                 <input
                   type="file"
                   accept=".xlsx, .xls"

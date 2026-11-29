@@ -49,3 +49,39 @@ describe('학년 전환', () => {
     expect(useAppStore.getState().consignedStudents).toEqual({ '3반-3': true });
   });
 });
+
+describe('1학년', () => {
+  it('1학년 탭으로 넘어가면 초록 테마의 빈 1학년 작업 공간이 나온다', () => {
+    useAppStore.getState().switchGrade('1');
+    const st = useAppStore.getState();
+    expect(st.activeGrade).toBe('1');
+    expect(st.settings.theme).toBe('green');
+    expect(st.meta.title).toContain('1학년');
+  });
+
+  it('통합 파일에서 1·2·3학년 줄을 각 학년으로 나눠 적재한다', async () => {
+    const { splitRowsByGrade } = await import('../../src/store/appStore');
+    const row = (grade: string, ban: string) => ({ grade, ban, num: 1, name: 'a', subject: '국어', room: ban, room2: ban, track: '', year: '2026', semester: '1', curriculum: '' });
+    const by = splitRowsByGrade([row('1', '1반'), row('2', '1반'), row('3', '2반'), row('', '1203')]);
+    expect(by['1'].length).toBe(2); // 학년 칸 '1' + 반 번호 1203
+    expect(by['2'].length).toBe(1);
+    expect(by['3'].length).toBe(1);
+  });
+});
+
+describe('학년별 초기화', () => {
+  it('다른 학년 자료는 건드리지 않고 고른 학년만 비운다', () => {
+    useAppStore.getState().switchGrade('2');
+    useAppStore.setState({ consignedStudents: { '2반-2': true } });
+    useAppStore.getState().switchGrade('3');
+    useAppStore.setState({ consignedStudents: { '3반-3': true } });
+
+    useAppStore.getState().resetGrade('2'); // 보고 있지 않은 학년
+    expect(useAppStore.getState().consignedStudents).toEqual({ '3반-3': true });
+    expect(useAppStore.getState().gradeData['2'].consignedStudents).toEqual({});
+
+    useAppStore.getState().resetGrade('3'); // 보고 있는 학년
+    expect(useAppStore.getState().consignedStudents).toEqual({});
+    expect(useAppStore.getState().activeGrade).toBe('3');
+  });
+});
