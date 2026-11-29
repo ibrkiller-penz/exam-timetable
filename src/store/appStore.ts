@@ -85,6 +85,22 @@ export const createInitialGradeData = (grade: GradeId, defaults?: any): GradeDat
   };
 };
 
+/**
+ * 학년마다 따로 갖는 칸 중, 예전 저장본에는 없을 수 있는 것들의 빈 값.
+ * 학년 자료를 펼쳐 덮을 때 먼저 깔아 둡니다. 키가 없으면 앞 학년(또는 지금 상태)의 값이
+ * 그대로 남아, 좌석 배정·고정 칸·별도 지정이 다른 학년으로 따라갑니다.
+ */
+const gradeScopedBlank = () => ({
+  studentPlacements: {},
+  lockedCells: {},
+  slotRoomCapacity: {},
+  slotBanLabels: {},
+  slotBanLabelStyle: {},
+  slotCapacityBasis: {},
+  separateExaminers: {},
+  consignedStudents: {},
+});
+
 /** 세 학년 자료를 빠짐없이 갖춘 묶음. 없는 학년은 새로 만듭니다. */
 export const allGrades = (gd: Partial<Record<GradeId, GradeData>> | undefined, defaults?: any): Record<GradeId, GradeData> => {
   const out = {} as Record<GradeId, GradeData>;
@@ -417,10 +433,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     // 3. 상태 적용
     const newState: AppState = {
       ...cur,
-      // 예전에 저장된 학년 자료에는 이 칸이 없을 수 있습니다. 비워 두지 않으면
-      // 앞 학년의 별도·위탁 지정이 그대로 따라옵니다.
-      separateExaminers: {},
-      consignedStudents: {},
+      // 예전에 저장된 학년 자료에는 없는 칸이 있습니다. 비워 두지 않으면 앞 학년 값이 따라옵니다.
+      ...gradeScopedBlank(),
       ...targetData,
       activeGrade: targetGrade,
       gradeData: updatedGradeData,
@@ -518,8 +532,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const activeData = gradeData[grade];
     const newState: AppState = {
       ...cur,
-      separateExaminers: {},
-      consignedStudents: {},
+      ...gradeScopedBlank(),
       ...activeData,
       activeGrade: grade,
       gradeData,
@@ -669,6 +682,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       buildPlacementInfo(newState.timetable || createInitialTimetable(), students || [], evalSubjects),
     ).placement;
     const cleanState: AppState = {
+      // 파일·자동 저장 기록에는 빈 칸이 빠져 있을 수 있습니다. 지금 상태 값이 남지 않게 먼저 비웁니다.
+      ...gradeScopedBlank(),
       ...newState,
       activeGrade,
       gradeData,

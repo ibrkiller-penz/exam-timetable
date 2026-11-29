@@ -57,7 +57,13 @@ export const Step1Neis: React.FC = () => {
         switchGrade(present[0]);
       }
 
-      if (neis && neis.length > 0) {
+      // 학년을 바꿨으면 그 학년의 자료·잠금으로 판단합니다. 위의 neis·stages 는 바꾸기 전 학년 것입니다.
+      const now = useAppStore.getState();
+      if (now.stages.stage1) {
+        setAlertModal({ isOpen: true, message: MSG.S1_LOCKED, isError: true });
+        return;
+      }
+      if (now.neis && now.neis.length > 0) {
         setPendingUpload({ rows: res.rows, fileName: file.name, removedCount: res.removedCount });
       } else {
         setNeisData(res.rows, file.name, false);

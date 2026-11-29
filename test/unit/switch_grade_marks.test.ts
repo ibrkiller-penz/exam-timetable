@@ -114,3 +114,27 @@ describe('학년 판정', () => {
     expect(gradeOfRow({ grade: '', ban: '3105' })).toBe('3');
   });
 });
+
+describe('예전 저장본(칸 없음)', () => {
+  it('좌석 배정이 있는 학년에서, 칸이 없는 예전 학년 자료로 넘어가도 따라가지 않는다', () => {
+    useAppStore.getState().switchGrade('2');
+    useAppStore.setState({ studentPlacements: { 1: { '1반-1': 'r1' } }, lockedCells: { 1: { r1: true } } });
+    const g3 = { ...useAppStore.getState().gradeData['3'] };
+    delete g3.studentPlacements; delete g3.lockedCells;
+    useAppStore.setState({ gradeData: { ...useAppStore.getState().gradeData, '3': g3 } });
+    useAppStore.getState().switchGrade('3');
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+  });
+
+  it('칸이 빠진 파일로 되돌려도 지금 상태의 좌석 배정이 남지 않는다', async () => {
+    useAppStore.setState({ studentPlacements: { 1: { '1반-1': 'r1' } }, lockedCells: { 1: { r1: true } } });
+    const saved = JSON.parse(JSON.stringify(useAppStore.getState()));
+    delete saved.studentPlacements; delete saved.lockedCells;
+    // 저장(IndexedDB)은 이 시험 껍데기에서 끝나지 않으므로 기다리지 않습니다. 상태는 그 전에 바뀝니다.
+    void useAppStore.getState().loadSavedState(saved);
+    await Promise.resolve();
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+  });
+});
