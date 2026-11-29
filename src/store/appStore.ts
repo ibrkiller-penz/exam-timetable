@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { isWaitSubject } from '../domain/separate';
-import { AppState, Stages, SlotKey, DayIdx, PeriodIdx, CellValue, ExamDay, ExamTime, ExamRoom, slotKey, isWaitCell, GradeId, GradeData, AppTheme, isExtraRoom, BanLabelStyle, CapacityBasis, SeparateExaminer, AttendanceRow } from '../domain/types';
+import { AppState, Stages, SlotKey, DayIdx, PeriodIdx, CellValue, ExamDay, ExamTime, ExamRoom, slotKey, isWaitCell, GradeId, GradeData, AppTheme, GRADES, isGradeId, gradeTheme, gradeOfRow, isExtraRoom, BanLabelStyle, CapacityBasis, SeparateExaminer, AttendanceRow } from '../domain/types';
 import { createInitialDays, createInitialTimes, createInitialTimetable, APP_VERSION } from '../domain/constants';
 import { MSG } from '../domain/messages';
 import { confirmStage1, cancelStage1, confirmStage2, cancelStage2, confirmStage3, cancelStage3, confirmStage4, cancelStage4, confirmStage5, cancelStage5 } from '../domain/stages';
@@ -17,8 +17,8 @@ import { loadLatestStateFromCloud } from '../domain/firebase';
 import { SAMPLE_GRADE_2, SAMPLE_GRADE_3 } from '../data/samples';
 
 export const createInitialGradeData = (grade: GradeId, defaults?: any): GradeData => {
-  const defaultTitle = grade === '2' ? '2학년 1학기 정기시험' : '3학년 1학기 정기시험';
-  const defaultTheme: AppTheme = grade === '2' ? 'blue' : 'red';
+  const defaultTitle = `${grade}학년 1학기 정기시험`;
+  const defaultTheme: AppTheme = gradeTheme(grade);
   return {
     meta: {
       schemaVersion: 1,
@@ -59,6 +59,9 @@ export const createInitialGradeData = (grade: GradeId, defaults?: any): GradeDat
     students: [],
     timetable: createInitialTimetable(),
     placement: {},
+    // 비워 두지 않으면 학년을 바꾸거나 초기화할 때 앞 상태의 좌석 배정·고정 칸이 그대로 남습니다.
+    studentPlacements: {},
+    lockedCells: {},
     slotRoomCapacity: {},
     slotBanLabels: {},
     slotBanLabelStyle: {},
@@ -80,6 +83,39 @@ export const createInitialGradeData = (grade: GradeId, defaults?: any): GradeDat
       },
     },
   };
+};
+
+/**
+ * 학년마다 따로 갖는 칸 중, 예전 저장본에는 없을 수 있는 것들의 빈 값.
+ * 학년 자료를 펼쳐 덮을 때 먼저 깔아 둡니다. 키가 없으면 앞 학년(또는 지금 상태)의 값이
+ * 그대로 남아, 좌석 배정·고정 칸·별도 지정이 다른 학년으로 따라갑니다.
+ */
+const gradeScopedBlank = () => ({
+  studentPlacements: {},
+  lockedCells: {},
+  slotRoomCapacity: {},
+  slotBanLabels: {},
+  slotBanLabelStyle: {},
+  slotCapacityBasis: {},
+  separateExaminers: {},
+  consignedStudents: {},
+});
+
+/** 세 학년 자료를 빠짐없이 갖춘 묶음. 없는 학년은 새로 만듭니다. */
+export const allGrades = (gd: Partial<Record<GradeId, GradeData>> | undefined, defaults?: any): Record<GradeId, GradeData> => {
+  const out = {} as Record<GradeId, GradeData>;
+  for (const g of GRADES) out[g] = gd?.[g] || createInitialGradeData(g, defaults);
+  return out;
+};
+
+/** 나이스 줄을 학년별로 나눕니다. 학년을 알 수 없는 줄은 어디에도 넣지 않습니다. */
+export const splitRowsByGrade = <T extends { grade?: string; track?: string; room?: string; ban?: string }>(rows: T[]): Record<GradeId, T[]> => {
+  const out = { '1': [], '2': [], '3': [] } as Record<GradeId, T[]>;
+  for (const r of rows) {
+    const g = gradeOfRow(r);
+    if (g) out[g].push(r);
+  }
+  return out;
 };
 
 export const extractGradeData = (state: AppState): GradeData => {
@@ -121,6 +157,7 @@ export const createInitialState = (): AppState => {
   return {
     activeGrade: '2',
     gradeData: {
+      '1': createInitialGradeData('1', defaults),
       '2': g2,
       '3': g3,
     },
@@ -136,11 +173,12 @@ interface AppStoreActions {
 
   // Multi-Grade Actions
   switchGrade: (targetGrade: GradeId) => void;
-  importCombinedNeis: (rows: AppState['neis'], fileName: string) => { grade2Count: number; grade3Count: number };
+  importCombinedNeis: (rows: AppState['neis'], fileName: string) => Record<GradeId, number>;
   loadGradeSample: (grade: GradeId) => void;
   loadBothGradeSamples: () => void;
   copyBaseInfoFromGrade: (fromGrade: GradeId) => void;
   resetCurrentGrade: () => void;
+  resetGrade: (grade: GradeId) => void;
 
   // Meta & Settings
   setTitle: (title: string) => void;
@@ -283,15 +321,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     const defaults = loadBaseInfoDefaults();
     if (saved) {
-      const activeGrade: GradeId = (saved.activeGrade === '2' || saved.activeGrade === '3') ? saved.activeGrade : '2';
+      const activeGrade: GradeId = isGradeId(saved.activeGrade) ? saved.activeGrade : '2';
       let gradeData = saved.gradeData || {};
 
       // Ensure both grade 2 and grade 3 data exist
-      if (!gradeData['2']) {
-        gradeData['2'] = activeGrade === '2' ? extractGradeData(saved) : createInitialGradeData('2', defaults);
-      }
-      if (!gradeData['3']) {
-        gradeData['3'] = activeGrade === '3' ? extractGradeData(saved) : createInitialGradeData('3', defaults);
+      for (const g of GRADES) {
+        if (!gradeData[g]) {
+          gradeData[g] = activeGrade === g ? extractGradeData(saved) : createInitialGradeData(g, defaults);
+        }
       }
 
       const days = saved.days && saved.days.some(d => d.date) ? saved.days : (defaults?.days || saved.days || createInitialDays());
@@ -335,7 +372,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
           ).placement
         : {};
 
-      const currentTheme = settings?.theme || (activeGrade === '2' ? 'blue' : 'red');
+      const currentTheme = settings?.theme || gradeTheme(activeGrade);
       document.documentElement.setAttribute('data-theme', currentTheme);
 
       set({
@@ -358,7 +395,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       set(state => ({
         ...state,
         activeGrade: '2',
-        gradeData: { '2': g2, '3': g3 },
+        gradeData: { '1': createInitialGradeData('1', defaults), '2': g2, '3': g3 },
         ...g2,
       }));
     }
@@ -370,6 +407,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const initial = createInitialState();
     set(initial);
     await clearStateIdb();
+    // 오프라인판은 save 폴더의 파일을 읽어 시작합니다. 비워 두지 않으면 껐다 켤 때 옛 자료가 돌아옵니다.
+    try { await window.electronAPI?.saveFile('_auto_save_state.json', JSON.stringify(initial)); } catch { /* 웹에는 없습니다 */ }
     setStoreInitialized(true);
   },
 
@@ -394,17 +433,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
     // 3. 상태 적용
     const newState: AppState = {
       ...cur,
-      // 예전에 저장된 학년 자료에는 이 칸이 없을 수 있습니다. 비워 두지 않으면
-      // 앞 학년의 별도·위탁 지정이 그대로 따라옵니다.
-      separateExaminers: {},
-      consignedStudents: {},
+      // 예전에 저장된 학년 자료에는 없는 칸이 있습니다. 비워 두지 않으면 앞 학년 값이 따라옵니다.
+      ...gradeScopedBlank(),
       ...targetData,
       activeGrade: targetGrade,
       gradeData: updatedGradeData,
     };
 
     // 테마 적용
-    const theme = newState.settings.theme || (targetGrade === '2' ? 'blue' : 'red');
+    const theme = newState.settings.theme || gradeTheme(targetGrade);
     document.documentElement.setAttribute('data-theme', theme);
 
     set(newState);
@@ -412,73 +449,34 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   importCombinedNeis: (rows: AppState['neis'], fileName: string) => {
-    const g2Rows = rows.filter(r => {
-      const g = String(r.grade || '').trim();
-      const tr = String(r.track || '');
-      const rm = String(r.room || '');
-      return g === '2' || tr.includes('2학년') || rm.includes('2학년') || /^[2][0-9]{3}/.test(String(r.ban));
-    });
-    const g3Rows = rows.filter(r => {
-      const g = String(r.grade || '').trim();
-      const tr = String(r.track || '');
-      const rm = String(r.room || '');
-      return g === '3' || tr.includes('3학년') || rm.includes('3학년') || /^[3][0-9]{3}/.test(String(r.ban));
-    });
+    const byGrade = splitRowsByGrade(rows);
 
     const cur = get();
-    const currentSnap = extractGradeData(cur);
-    const gradeData: Record<GradeId, GradeData> = {
-      '2': cur.gradeData?.['2'] || createInitialGradeData('2'),
-      '3': cur.gradeData?.['3'] || createInitialGradeData('3'),
-      ...(cur.gradeData || {}),
-    };
-    gradeData[cur.activeGrade] = currentSnap;
+    const gradeData = allGrades(cur.gradeData);
+    gradeData[cur.activeGrade] = extractGradeData(cur);
 
-    // 2학년 데이터 적재
-    if (g2Rows.length > 0) {
-      const existing2 = gradeData['2'];
-      const norm2 = normalizeNeisRooms(g2Rows);
-      const rebuilt2 = buildSubjectTables(norm2, 1);
-      const rooms2 = buildRooms(norm2, rebuilt2.subjectSummary, rebuilt2.subjectBans);
-      const students2 = buildStudents(norm2, rebuilt2.subjectSummary);
-      gradeData['2'] = {
-        ...existing2,
-        neis: norm2,
+    // 학년마다 그 학년 줄만 적재합니다. 줄이 없는 학년은 건드리지 않습니다.
+    for (const g of GRADES) {
+      const gRows = byGrade[g];
+      if (gRows.length === 0) continue;
+      const existing = gradeData[g];
+      const norm = normalizeNeisRooms(gRows);
+      const rebuilt = buildSubjectTables(norm, 1);
+      const rooms = buildRooms(norm, rebuilt.subjectSummary, rebuilt.subjectBans);
+      gradeData[g] = {
+        ...existing,
+        neis: norm,
         meta: {
-          ...existing2.meta,
+          ...existing.meta,
           sourceFileName: fileName,
-          title: existing2.meta.title || '2학년 1학기 정기시험',
+          title: existing.meta.title || `${g}학년 1학기 정기시험`,
           updatedAt: new Date().toISOString(),
         },
-        rooms: rooms2.length > 0 ? rooms2 : existing2.rooms,
-        subjectSummary: rebuilt2.subjectSummary,
-        subjectBans: rebuilt2.subjectBans,
-        students: students2,
-        stages: { ...existing2.stages, stage1: false, step1: false },
-      };
-    }
-
-    // 3학년 데이터 적재
-    if (g3Rows.length > 0) {
-      const existing3 = gradeData['3'];
-      const norm3 = normalizeNeisRooms(g3Rows);
-      const rebuilt3 = buildSubjectTables(norm3, 1);
-      const rooms3 = buildRooms(norm3, rebuilt3.subjectSummary, rebuilt3.subjectBans);
-      const students3 = buildStudents(norm3, rebuilt3.subjectSummary);
-      gradeData['3'] = {
-        ...existing3,
-        neis: norm3,
-        meta: {
-          ...existing3.meta,
-          sourceFileName: fileName,
-          title: existing3.meta.title || '3학년 1학기 정기시험',
-          updatedAt: new Date().toISOString(),
-        },
-        rooms: rooms3.length > 0 ? rooms3 : existing3.rooms,
-        subjectSummary: rebuilt3.subjectSummary,
-        subjectBans: rebuilt3.subjectBans,
-        students: students3,
-        stages: { ...existing3.stages, stage1: false, step1: false },
+        rooms: rooms.length > 0 ? rooms : existing.rooms,
+        subjectSummary: rebuilt.subjectSummary,
+        subjectBans: rebuilt.subjectBans,
+        students: buildStudents(norm, rebuilt.subjectSummary),
+        stages: { ...existing.stages, stage1: false, step1: false },
       };
     }
 
@@ -493,7 +491,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set(newState);
     saveStateToIdb(newState);
 
-    return { grade2Count: g2Rows.length, grade3Count: g3Rows.length };
+    return { '1': byGrade['1'].length, '2': byGrade['2'].length, '3': byGrade['3'].length };
   },
 
   loadGradeSample: (grade: GradeId) => {
@@ -502,9 +500,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const currentSnap = extractGradeData(cur);
     const defaults = loadBaseInfoDefaults();
     const gradeData: Record<GradeId, GradeData> = {
-      '2': cur.gradeData?.['2'] || createInitialGradeData('2', defaults),
-      '3': cur.gradeData?.['3'] || createInitialGradeData('3', defaults),
-      ...(cur.gradeData || {}),
+      ...allGrades(cur.gradeData, defaults),
     };
     gradeData[cur.activeGrade] = currentSnap;
 
@@ -536,14 +532,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const activeData = gradeData[grade];
     const newState: AppState = {
       ...cur,
-      separateExaminers: {},
-      consignedStudents: {},
+      ...gradeScopedBlank(),
       ...activeData,
       activeGrade: grade,
       gradeData,
     };
 
-    const theme = newState.settings?.theme || (grade === '2' ? 'blue' : 'red');
+    const theme = newState.settings?.theme || gradeTheme(grade);
     document.documentElement.setAttribute('data-theme', theme);
 
     set(newState);
@@ -554,9 +549,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const cur = get();
     const defaults = loadBaseInfoDefaults();
     const gradeData: Record<GradeId, GradeData> = {
-      '2': cur.gradeData?.['2'] || createInitialGradeData('2', defaults),
-      '3': cur.gradeData?.['3'] || createInitialGradeData('3', defaults),
-      ...(cur.gradeData || {}),
+      ...allGrades(cur.gradeData, defaults),
     };
 
     // 2학년 생성
@@ -610,7 +603,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       ...activeData,
       gradeData,
     };
-    const theme = newState.settings?.theme || (cur.activeGrade === '2' ? 'blue' : 'red');
+    const theme = newState.settings?.theme || gradeTheme(cur.activeGrade);
     document.documentElement.setAttribute('data-theme', theme);
 
     set(newState);
@@ -638,25 +631,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
     });
   },
 
-  resetCurrentGrade: () => {
+  resetCurrentGrade: () => get().resetGrade(get().activeGrade),
+
+  /**
+   * 한 학년만 처음 상태로 되돌립니다. 다른 학년 자료는 그대로 둡니다.
+   * 보고 있는 학년이면 화면도 함께 바뀌고, 아니면 그 학년 저장본만 바뀝니다.
+   */
+  resetGrade: (grade: GradeId) => {
     const cur = get();
-    const defaults = loadBaseInfoDefaults();
-    const freshGradeData = createInitialGradeData(cur.activeGrade, defaults);
-    const updatedGradeData = {
-      ...(cur.gradeData || {}),
-      [cur.activeGrade]: freshGradeData,
-    };
-    const newState: AppState = {
-      ...cur,
-      ...freshGradeData,
-      gradeData: updatedGradeData,
-    };
+    const fresh = createInitialGradeData(grade, loadBaseInfoDefaults());
+    const gradeData = { ...allGrades(cur.gradeData), [cur.activeGrade]: extractGradeData(cur), [grade]: fresh };
+    const newState: AppState = cur.activeGrade === grade
+      ? { ...cur, ...fresh, gradeData }
+      : { ...cur, gradeData };
     set(newState);
     saveStateToIdb(newState);
   },
 
   loadSavedState: async (newState: AppState) => {
-    const activeGrade: GradeId = (newState.activeGrade === '2' || newState.activeGrade === '3') ? newState.activeGrade : '2';
+    const activeGrade: GradeId = isGradeId(newState.activeGrade) ? newState.activeGrade : '2';
     const gradeData = newState.gradeData || { [activeGrade]: extractGradeData(newState) };
 
     let neis = newState.neis;
@@ -689,6 +682,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       buildPlacementInfo(newState.timetable || createInitialTimetable(), students || [], evalSubjects),
     ).placement;
     const cleanState: AppState = {
+      // 파일·자동 저장 기록에는 빈 칸이 빠져 있을 수 있습니다. 지금 상태 값이 남지 않게 먼저 비웁니다.
+      ...gradeScopedBlank(),
       ...newState,
       activeGrade,
       gradeData,
@@ -697,7 +692,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       placement: cleanPlacement,
     };
 
-    const theme = cleanState.settings?.theme || (activeGrade === '2' ? 'blue' : 'red');
+    const theme = cleanState.settings?.theme || gradeTheme(activeGrade);
     document.documentElement.setAttribute('data-theme', theme);
 
     set(cleanState);
@@ -848,9 +843,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       };
 
       const updatedGradeData: Record<GradeId, GradeData> = {
-        '2': state.gradeData?.['2'] || createInitialGradeData('2', defaults),
-        '3': state.gradeData?.['3'] || createInitialGradeData('3', defaults),
-        ...(state.gradeData || {}),
+        ...allGrades(state.gradeData, defaults),
         [activeGrade]: activeGradeData,
       };
 
@@ -861,7 +854,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         gradeData: updatedGradeData,
       };
 
-      const theme = next.settings?.theme || (activeGrade === '2' ? 'blue' : 'red');
+      const theme = next.settings?.theme || gradeTheme(activeGrade);
       document.documentElement.setAttribute('data-theme', theme);
 
       saveStateToIdb(next);

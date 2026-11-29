@@ -49,3 +49,92 @@ describe('학년 전환', () => {
     expect(useAppStore.getState().consignedStudents).toEqual({ '3반-3': true });
   });
 });
+
+describe('1학년', () => {
+  it('1학년 탭으로 넘어가면 초록 테마의 빈 1학년 작업 공간이 나온다', () => {
+    useAppStore.getState().switchGrade('1');
+    const st = useAppStore.getState();
+    expect(st.activeGrade).toBe('1');
+    expect(st.settings.theme).toBe('green');
+    expect(st.meta.title).toContain('1학년');
+  });
+
+  it('통합 파일에서 1·2·3학년 줄을 각 학년으로 나눠 적재한다', async () => {
+    const { splitRowsByGrade } = await import('../../src/store/appStore');
+    const row = (grade: string, ban: string) => ({ grade, ban, num: 1, name: 'a', subject: '국어', room: ban, room2: ban, track: '', year: '2026', semester: '1', curriculum: '' });
+    const by = splitRowsByGrade([row('1', '1반'), row('2', '1반'), row('3', '2반'), row('', '1203')]);
+    expect(by['1'].length).toBe(2); // 학년 칸 '1' + 반 번호 1203
+    expect(by['2'].length).toBe(1);
+    expect(by['3'].length).toBe(1);
+  });
+});
+
+describe('학년별 초기화', () => {
+  it('다른 학년 자료는 건드리지 않고 고른 학년만 비운다', () => {
+    useAppStore.getState().switchGrade('2');
+    useAppStore.setState({ consignedStudents: { '2반-2': true } });
+    useAppStore.getState().switchGrade('3');
+    useAppStore.setState({ consignedStudents: { '3반-3': true } });
+
+    useAppStore.getState().resetGrade('2'); // 보고 있지 않은 학년
+    expect(useAppStore.getState().consignedStudents).toEqual({ '3반-3': true });
+    expect(useAppStore.getState().gradeData['2'].consignedStudents).toEqual({});
+
+    useAppStore.getState().resetGrade('3'); // 보고 있는 학년
+    expect(useAppStore.getState().consignedStudents).toEqual({});
+    expect(useAppStore.getState().activeGrade).toBe('3');
+  });
+});
+
+describe('학년 전환·초기화 때 좌석 배정이 새지 않는다', () => {
+  it('2학년 좌석 배정·고정 칸이 1학년으로 따라가지 않고, 초기화하면 비워진다', () => {
+    useAppStore.getState().switchGrade('2');
+    useAppStore.setState({ studentPlacements: { 1: { '1반-1': 'r1' } }, lockedCells: { 1: { r1: true } } });
+    const g1 = { ...useAppStore.getState().gradeData['1'] };
+    delete g1.studentPlacements; delete g1.lockedCells; // 이번 판 전에 만들어진 1학년 자료
+    useAppStore.setState({ gradeData: { ...useAppStore.getState().gradeData, '1': g1 } });
+    useAppStore.getState().resetGrade('1');
+    useAppStore.getState().switchGrade('1');
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+
+    useAppStore.getState().switchGrade('2');
+    expect(useAppStore.getState().studentPlacements).toEqual({ 1: { '1반-1': 'r1' } });
+    useAppStore.getState().resetGrade('2');
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+  });
+});
+
+describe('학년 판정', () => {
+  it("학년 칸이 '2학년' 이어도, 강의실보다 과정 단서를 먼저 본다", async () => {
+    const { gradeOfRow } = await import('../../src/domain/types');
+    expect(gradeOfRow({ grade: '2학년' })).toBe('2');
+    expect(gradeOfRow({ grade: '', track: '2학년', room: '1(1학년 3반)' })).toBe('2');
+    expect(gradeOfRow({ grade: '', ban: '3105' })).toBe('3');
+  });
+});
+
+describe('예전 저장본(칸 없음)', () => {
+  it('좌석 배정이 있는 학년에서, 칸이 없는 예전 학년 자료로 넘어가도 따라가지 않는다', () => {
+    useAppStore.getState().switchGrade('2');
+    useAppStore.setState({ studentPlacements: { 1: { '1반-1': 'r1' } }, lockedCells: { 1: { r1: true } } });
+    const g3 = { ...useAppStore.getState().gradeData['3'] };
+    delete g3.studentPlacements; delete g3.lockedCells;
+    useAppStore.setState({ gradeData: { ...useAppStore.getState().gradeData, '3': g3 } });
+    useAppStore.getState().switchGrade('3');
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+  });
+
+  it('칸이 빠진 파일로 되돌려도 지금 상태의 좌석 배정이 남지 않는다', async () => {
+    useAppStore.setState({ studentPlacements: { 1: { '1반-1': 'r1' } }, lockedCells: { 1: { r1: true } } });
+    const saved = JSON.parse(JSON.stringify(useAppStore.getState()));
+    delete saved.studentPlacements; delete saved.lockedCells;
+    // 저장(IndexedDB)은 이 시험 껍데기에서 끝나지 않으므로 기다리지 않습니다. 상태는 그 전에 바뀝니다.
+    void useAppStore.getState().loadSavedState(saved);
+    await Promise.resolve();
+    expect(useAppStore.getState().studentPlacements).toEqual({});
+    expect(useAppStore.getState().lockedCells).toEqual({});
+  });
+});

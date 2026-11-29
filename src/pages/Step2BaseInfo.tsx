@@ -9,7 +9,7 @@ import { calculateExamDates, getDayOfWeekKorean } from '../domain/util/dateUtils
 import { saveBaseInfoDefaults } from '../store/persistence';
 import { selGrade, selTotalStudents } from '../store/selectors';
 import dayjs from 'dayjs';
-import { isExtraRoom } from '../domain/types';
+import { isExtraRoom, GRADES } from '../domain/types';
 
 export const Step2BaseInfo: React.FC = () => {
   const {
@@ -263,21 +263,24 @@ export const Step2BaseInfo: React.FC = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const other = (activeGrade || '2') === '2' ? '3' : '2';
-                if (window.confirm(`${other}학년의 시험일정(날짜/시간)과 고사실 설정을 현재 ${(activeGrade || '2')}학년으로 복사하시겠습니까?`)) {
-                  copyBaseInfoFromGrade(other);
-                  setShowSaveToast(true);
-                  setTimeout(() => setShowSaveToast(false), 3000);
-                }
-              }}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-[14.5px] font-black flex items-center gap-1.5 border border-slate-300 shadow-2xs transition active:scale-95"
-              title={`${(activeGrade || '2') === '2' ? '3' : '2'}학년의 기초정보 복사`}
-            >
-              <Copy className="w-4 h-4 text-indigo-600" /> {(activeGrade || '2') === '2' ? '3' : '2'}학년 일정/고사실 복사
-            </button>
+            {/* 다른 학년마다 버튼 하나. 1학년이 생겨 '다른 학년'이 하나가 아니게 되었습니다. */}
+            {GRADES.filter(g => g !== (activeGrade || '2')).map(other => (
+              <button
+                key={other}
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`${other}학년의 시험일정(날짜/시간)과 고사실 설정을 현재 ${(activeGrade || '2')}학년으로 복사하시겠습니까?`)) {
+                    copyBaseInfoFromGrade(other);
+                    setShowSaveToast(true);
+                    setTimeout(() => setShowSaveToast(false), 3000);
+                  }
+                }}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-[14.5px] font-black flex items-center gap-1.5 border border-slate-300 shadow-2xs transition active:scale-95"
+                title={`${other}학년의 기초정보 복사`}
+              >
+                <Copy className="w-4 h-4 text-indigo-600" /> {other}학년 일정/고사실 복사
+              </button>
+            ))}
             <button
               type="button"
               onClick={handleSave}
