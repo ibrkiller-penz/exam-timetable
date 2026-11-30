@@ -168,7 +168,7 @@ export function seatSlot(args: {
     const open = cands.filter(r => headroom(r.id) > 0);
     if (open.length > 0) {
       // 자리가 남아 있을 때만 제 반 교실을 봅니다. 그래야 덜 움직입니다.
-      const home = open.find(r => r.banName === st.ban || r.name === st.ban);
+      const home = homeOf(open, st.ban);
       return home ?? [...open].sort((a, b) => headroom(b.id) - headroom(a.id) || a.id.localeCompare(b.id))[0];
     }
     /*
@@ -475,7 +475,7 @@ export function seatSlot(args: {
 
     // ① 제 반 교실이 대기실로 남아 있으면 거기로.
     for (const st of [...nonTakers].sort(byNum)) {
-      const home = pool.find(r => r.banName === st.ban || r.name === st.ban);
+      const home = homeOf(pool, st.ban);
       if (home && headroom(home.id) > 0) put(st, home.id);
       else rest.push(st);
     }
@@ -574,7 +574,9 @@ export function seatSlot(args: {
   }
 
   function homeScore(r: Room, members: Student[]) {
-    return members.filter(st => r.banName === st.ban || r.name === st.ban).length;
+    // 반명으로만 셉니다. 고사실명이 반명과 같은 학교에서 반끼리 교실을 맞바꾸면
+    // 고사실명으로도 세었을 때 두 방이 한 반의 집이 되어 버립니다.
+    return members.filter(st => r.banName ? r.banName === st.ban : r.name === st.ban).length;
   }
 
   /**
@@ -654,4 +656,13 @@ export function seatSlot(args: {
       if (takes(st) && !placements[keyOf(st)]) unseated.push(st);
     }
   }
+}
+
+/**
+ * 그 반의 제 교실. 반명이 같은 방을 먼저 찾고, 없을 때만 고사실명으로 찾습니다.
+ * 고사실명이 반명과 같은 학교('1반' 교실)에서 반끼리 교실을 맞바꾸면, 둘을 한꺼번에
+ * 보았을 때 한 반에 집이 두 개 생겨 학생이 갈라집니다.
+ */
+function homeOf<T extends { banName: string; name: string }>(rooms: T[], ban: string): T | undefined {
+  return rooms.find(r => r.banName === ban) ?? rooms.find(r => r.name === ban);
 }

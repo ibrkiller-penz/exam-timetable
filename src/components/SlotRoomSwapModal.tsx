@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, X } from 'lucide-react';
-import { ExamRoom, PlacementSlot, SubjectSummary, isExtraRoom } from '../domain/types';
+import { ExamRoom, PlacementSlot, Student, isExtraRoom } from '../domain/types';
 
 /**
  * 공통과목처럼 반 전체가 제 교실에서 보는 교시에만, 두 반의 고사실을 맞바꿉니다.
@@ -9,23 +9,23 @@ import { ExamRoom, PlacementSlot, SubjectSummary, isExtraRoom } from '../domain/
  * 공통과목 교시: 그 교시 과목을 학년 전원이 듣는 교시.
  * 맞바꾸기 자체는 8단계의 '두 방 통째로 맞바꾸기'(swapSlotRoomOccupants)를 교시마다 부릅니다.
  */
-export const isCommonSlot = (ps: PlacementSlot, summary: SubjectSummary[], total: number): boolean =>
-  total > 0 && ps.subjects.length > 0 &&
-  ps.subjects.every(sub => (summary.find(s => s.subject === sub)?.stuCount ?? 0) >= total);
+export const isCommonSlot = (ps: PlacementSlot, students: Student[]): boolean =>
+  students.length > 0 && ps.subjects.length > 0 &&
+  students.every(st => ps.subjects.every(sub => st.subjects.includes(sub)));
 
 export const SlotRoomSwapModal: React.FC<{
   rooms: ExamRoom[];
   slots: PlacementSlot[];
-  subjectSummary: SubjectSummary[];
-  totalStudents: number;
+  students: Student[];
   /** 두 반 맞바꾸기면 [A, B], 한 칸씩 돌리기면 반 순서대로 모든 고사실 id. */
   onApply: (roomIds: string[], slotIndexes: number[], mode: 'pair' | 'rotate') => void;
   onClose: () => void;
-}> = ({ rooms, slots, subjectSummary, totalStudents, onApply, onClose }) => {
-  const classRooms = rooms.filter(r => !isExtraRoom(r) && r.roomName);
+}> = ({ rooms, slots, students, onApply, onClose }) => {
+  // 정규 학급 교실만 돌립니다. 편의반처럼 학급이 아닌 방은 뺍니다.
+  const classRooms = rooms.filter(r => !isExtraRoom(r) && r.roomName && !r.banName.includes('편의') && !r.roomName.includes('편의'));
   const common = useMemo(
-    () => new Set(slots.filter(ps => isCommonSlot(ps, subjectSummary, totalStudents)).map(ps => ps.index)),
-    [slots, subjectSummary, totalStudents]
+    () => new Set(slots.filter(ps => isCommonSlot(ps, students)).map(ps => ps.index)),
+    [slots, students]
   );
   const [mode, setMode] = useState<'pair' | 'rotate'>('rotate');
   const [a, setA] = useState('');
@@ -47,7 +47,7 @@ export const SlotRoomSwapModal: React.FC<{
           <button onClick={onClose} className="p-1 rounded hover:bg-gray-100" aria-label="닫기"><X className="w-5 h-5" /></button>
         </div>
         <p className="text-[14px] text-slate-600 mb-3 leading-relaxed">
-          고른 교시에만 반끼리 교실을 바꿔 시험을 봅니다(부정행위 방지). <strong>공통과목 교시</strong>(학년 전원이 보는 과목)가 미리 골라져 있습니다.
+          고른 교시에만 반끼리 교실을 바꿔 시험을 봅니다(부정행위 방지). <strong>공통과목 교시</strong>(학년 전원이 보는 과목)가 미리 골라져 있습니다. 바꾼 뒤 '전체 자동배치'를 다시 누르면 원래 교실로 돌아가니, 자동배치를 마친 다음 맨 나중에 하세요.
           모든 교시를 바꾸려면 2단계의 '반 고사실 맞바꾸기'를 쓰세요. 잠근 칸은 바꾸지 않습니다.
         </p>
 

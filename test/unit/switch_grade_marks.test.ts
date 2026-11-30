@@ -179,3 +179,19 @@ describe('교시별 반 고사실 돌리기', () => {
     expect(st.studentPlacements[2]).toEqual({ '1반-1': 'r1' });
   });
 });
+
+describe('맞바꾸기 세부', () => {
+  it('학생 자리를 아직 정하지 않은 교시는 빈 자리표를 만들지 않고, 손으로 적은 분반 이름은 칸을 따라간다', () => {
+    useAppStore.setState({
+      stages: { ...useAppStore.getState().stages, stage4: false },
+      lockedCells: {},
+      placement: { 3: { r1: '국어-1반', r2: '국어-2반' } },
+      studentPlacements: {},
+      slotBanLabels: { 3: { r1: '가' } },
+    });
+    useAppStore.getState().swapSlotRoomOccupants(3, 'r1', 'r2');
+    const st = useAppStore.getState();
+    expect(st.studentPlacements[3]).toBeUndefined();
+    expect(st.slotBanLabels[3]).toEqual({ r2: '가' });
+  });
+});

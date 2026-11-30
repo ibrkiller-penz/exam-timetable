@@ -580,7 +580,8 @@ export const Step2BaseInfo: React.FC = () => {
                 // 반 번호와 고사실 끝 번호가 다르면 맞바꾼 반입니다 (1반 → 1-3).
                 const moved = classRooms.filter(r => {
                   const n = parseInt(r.banName, 10);
-                  return r.roomName && Number.isFinite(n) && !r.roomName.endsWith(`-${n}`);
+                  const m = r.roomName.match(/-(\d+)$/); // '2-3', '1-03' 꼴일 때만 견줍니다
+                  return Number.isFinite(n) && m && parseInt(m[1], 10) !== n;
                 });
                 return (
                   <div className="mb-3 p-3 rounded-xl border border-amber-200 bg-amber-50/60">

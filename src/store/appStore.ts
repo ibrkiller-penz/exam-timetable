@@ -1381,10 +1381,19 @@ export const useAppStore = create<AppStore>((set, get) => ({
         else if (rid === roomId2) sp[k] = roomId1;
       }
 
+      // 교시별 분반 이름(손으로 적은 것)은 칸에 든 분반을 가리키므로 칸을 따라갑니다.
+      const labels = { ...(state.slotBanLabels?.[slotIndex] ?? {}) };
+      const l1 = labels[roomId1], l2 = labels[roomId2];
+      if (l2 === undefined) delete labels[roomId1]; else labels[roomId1] = l2;
+      if (l1 === undefined) delete labels[roomId2]; else labels[roomId2] = l1;
+
       const next = {
         ...state,
         placement: { ...state.placement, [slotIndex]: row },
-        studentPlacements: { ...(state.studentPlacements ?? {}), [slotIndex]: sp },
+        // 학생 자리를 아직 정하지 않은 교시(7단계)는 비워 둔 채로 둡니다. 빈 {} 를 넣으면
+        // '정해 둔 자리가 없음'이 아니라 '아무도 없음'으로 읽혀 그 교시가 0명이 됩니다.
+        ...(Object.keys(sp).length > 0 ? { studentPlacements: { ...(state.studentPlacements ?? {}), [slotIndex]: sp } } : {}),
+        ...(l1 !== undefined || l2 !== undefined ? { slotBanLabels: { ...(state.slotBanLabels ?? {}), [slotIndex]: labels } } : {}),
       };
       saveStateToIdb(next);
       return next;

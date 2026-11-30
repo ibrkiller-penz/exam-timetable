@@ -239,7 +239,6 @@ export const Step7Placement: React.FC<Step7PlacementProps> = ({ stepMode = 8 }) 
   } | null>(null);
   const [alertModal, setAlertModal] = useState<{ isOpen: boolean; message: string; isError?: boolean } | null>(null);
   const [slotSwapOpen, setSlotSwapOpen] = useState(false);
-  const subjectSummary = useAppStore(s => s.subjectSummary);
 
   /**
    * 고른 교시마다 반의 고사실을 바꿉니다. 'pair' 는 두 반 맞바꾸기, 'rotate' 는 모든 반을 한 칸씩
@@ -256,6 +255,10 @@ export const Step7Placement: React.FC<Step7PlacementProps> = ({ stepMode = 8 }) 
         const blocked = roomIds.some(id => st0.lockedCells?.[i]?.[id] || isForbiddenCell(st0.placement[i]?.[id] ?? ''));
         if (blocked) { skipped.push(placementSlots.find(ps => ps.index === i)?.title ?? `${i}`); continue; }
         for (let k = 1; k < roomIds.length; k++) swapSlotRoomOccupants(i, roomIds[0], roomIds[k]);
+        // 전원이 보는 교시의 정원은 '반 인원'(그 교실 책상 수) 기준입니다. 반이 바뀌면 칸의 반 번호와
+        // 교실의 반 번호가 달라져 좌석 수(없으면 28석) 기준으로 넘어가므로, 이 교시는 반 인원 기준으로 못 박습니다.
+        const ps = placementSlots.find(p => p.index === i);
+        if (ps && ps.nonTakers === 0 && !useAppStore.getState().slotCapacityBasis?.[i]) setSlotCapacityBasis(i, 'class');
         done++;
       }
     } catch (err) {
@@ -3717,8 +3720,7 @@ NEIS 분반대로 학생이 모여 앉고, 정원은 고사실 좌석 수를 씁
         <SlotRoomSwapModal
           rooms={rooms}
           slots={placementSlots}
-          subjectSummary={subjectSummary}
-          totalStudents={students.length}
+          students={students}
           onApply={handleSlotRoomSwap}
           onClose={() => setSlotSwapOpen(false)}
         />
