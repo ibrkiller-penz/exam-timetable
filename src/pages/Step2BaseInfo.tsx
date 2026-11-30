@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAppStore } from '../store/appStore';
 import { StageHeader } from '../components/StageHeader';
 import { StepHelp } from '../components/StepHelp';
-import { Plus, Trash2, Calendar, Clock, Building2, Sparkles, Check, RefreshCw, Copy, Layers, Save, CheckCircle2 } from 'lucide-react';
+import { Plus, Trash2, Calendar, Clock, Building2, Sparkles, Check, RefreshCw, Copy, Layers, Save, CheckCircle2, ArrowLeftRight } from 'lucide-react';
 import { MSG } from '../domain/messages';
 import { DEFAULT_PERIOD_TIMES } from '../domain/constants';
 import { calculateExamDates, getDayOfWeekKorean } from '../domain/util/dateUtils';
@@ -27,7 +27,11 @@ export const Step2BaseInfo: React.FC = () => {
     setStepConfirmed,
     activeGrade,
     copyBaseInfoFromGrade,
+    swapBanRooms,
   } = useAppStore();
+  // 반 고사실 맞바꾸기: 고른 두 반(고사실 id)
+  const [swapA, setSwapA] = useState('');
+  const [swapB, setSwapB] = useState('');
 
   // 확정한 기초정보는 못 고치게 잠급니다. 날짜·고사실이 바뀌면
   // 이미 짜 둔 시간표와 배치가 조용히 어긋납니다.
@@ -568,6 +572,56 @@ export const Step2BaseInfo: React.FC = () => {
                   <Sparkles className="w-3.5 h-3.5" /> {bulkBanCount}개 반 고사실 일괄 생성 및 적용
                 </button>
               </div>
+
+              {/* 반 고사실 맞바꾸기 — 부정행위 방지로 반끼리 교실을 바꿔 시험 볼 때 */}
+              {(() => {
+                const classRooms = rooms.filter(r => !(isExtraRoom(r) || r.id.startsWith('extra_') || r.banName === '' || r.roomName.startsWith('별도')));
+                const label = (r: typeof rooms[number]) => `${r.banName} (${r.roomName || '고사실 없음'})`;
+                // 반 번호와 고사실 끝 번호가 다르면 맞바꾼 반입니다 (1반 → 1-3).
+                const moved = classRooms.filter(r => {
+                  const n = parseInt(r.banName, 10);
+                  const m = r.roomName.match(/-(\d+)$/); // '2-3', '1-03' 꼴일 때만 견줍니다
+                  return Number.isFinite(n) && m && parseInt(m[1], 10) !== n;
+                });
+                return (
+                  <div className="mb-3 p-3 rounded-xl border border-amber-200 bg-amber-50/60">
+                    <div className="text-[15px] font-bold text-amber-900 flex items-center gap-1 mb-2">
+                      <ArrowLeftRight className="w-3.5 h-3.5" /> 반 고사실 맞바꾸기
+                      <span className="font-normal text-[13px] text-amber-800 ml-1">두 반 학생 전체가 서로의 교실에서 시험을 봅니다.</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select value={swapA} onChange={e => setSwapA(e.target.value)} disabled={locked}
+                        className="flex-1 px-2 py-1 text-[15px] border border-gray-300 rounded bg-white" aria-label="첫째 반">
+                        <option value="">반 선택</option>
+                        {classRooms.map(r => <option key={r.id} value={r.id}>{label(r)}</option>)}
+                      </select>
+                      <ArrowLeftRight className="w-4 h-4 text-amber-700 shrink-0" />
+                      <select value={swapB} onChange={e => setSwapB(e.target.value)} disabled={locked}
+                        className="flex-1 px-2 py-1 text-[15px] border border-gray-300 rounded bg-white" aria-label="둘째 반">
+                        <option value="">반 선택</option>
+                        {classRooms.filter(r => r.id !== swapA).map(r => <option key={r.id} value={r.id}>{label(r)}</option>)}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={locked || !swapA || !swapB || swapA === swapB}
+                        onClick={() => {
+                          try { swapBanRooms(swapA, swapB); setSwapA(''); setSwapB(''); }
+                          catch (err) { window.alert(err instanceof Error ? err.message : String(err)); }
+                        }}
+                        className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[15px] font-bold disabled:bg-gray-300 shrink-0"
+                      >
+                        맞바꾸기
+                      </button>
+                    </div>
+                    {locked && <div className="mt-1.5 text-[13px] text-amber-800">기초정보가 확정되어 있어 바꿀 수 없습니다. 확정을 취소한 뒤 바꾸세요.</div>}
+                    {moved.length > 0 && (
+                      <div className="mt-1.5 text-[13px] text-amber-900">
+                        지금 바뀐 반: {moved.map(r => `${r.banName}→${r.roomName}`).join(', ')} · 되돌리려면 같은 두 반을 한 번 더 맞바꾸세요.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Rooms Table */}
               <div className="flex-1 overflow-auto max-h-[440px] border border-gray-200 rounded-xl bg-white shadow-inner">

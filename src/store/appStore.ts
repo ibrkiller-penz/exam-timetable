@@ -203,6 +203,7 @@ interface AppStoreActions {
   setExamTimes: (times: ExamTime[]) => void;
   setRooms: (rooms: ExamRoom[]) => void;
   updateRoom: (id: string, partial: Partial<ExamRoom>) => void;
+  swapBanRooms: (idA: string, idB: string) => void;
   generateRooms: (banCount: number, capacity: number, padZero: boolean) => void;
   addRegularRoom: (banName?: string, roomName?: string, capacity?: number) => void;
   addExtraRoom: () => void;
@@ -961,6 +962,29 @@ export const useAppStore = create<AppStore>((set, get) => ({
     });
   },
 
+  /**
+   * 두 반의 고사실을 통째로 맞바꿉니다 (부정행위 방지로 반을 바꿔 시험 볼 때).
+   * 교실 쪽 속성(고사실명·정원·좌석 격자)만 바꾸고 반 쪽(반명·인원)은 그대로 둡니다.
+   * 배치는 고사실 id 로 묶여 있으므로, 이렇게 하면 그 반 학생 전체가 바뀐 교실로 갑니다.
+   * 기초정보를 확정한 뒤에는 못 바꿉니다. 시간표·배치·응시현황이 고사실명으로 이미 짜여 있습니다.
+   */
+  swapBanRooms: (idA: string, idB: string) => {
+    set(state => {
+      if (state.stages.step2) throw new Error('기초정보가 확정되어 있습니다. 확정을 취소한 뒤 맞바꾸세요.');
+      const a = state.rooms.find(r => r.id === idA);
+      const b = state.rooms.find(r => r.id === idB);
+      if (!a || !b || idA === idB) return state;
+      const place = (r: ExamRoom) => ({
+        roomName: r.roomName, capacity: r.capacity, cols: r.cols, rows: r.rows, layoutDirection: r.layoutDirection,
+      });
+      const pa = place(a), pb = place(b);
+      const nextRooms = state.rooms.map(r => (r.id === idA ? { ...r, ...pb } : r.id === idB ? { ...r, ...pa } : r));
+      const next = { ...state, rooms: nextRooms };
+      saveStateToIdb(next);
+      return next;
+    });
+  },
+
   generateRooms: (banCount: number, capacity: number, padZero: boolean) => {
     set(state => {
       const existingExtras = state.rooms.filter(r => isExtraRoom(r) || r.id.startsWith('extra_') || r.roomName.startsWith('별도') || r.banName === '');
@@ -1357,10 +1381,19 @@ export const useAppStore = create<AppStore>((set, get) => ({
         else if (rid === roomId2) sp[k] = roomId1;
       }
 
+      // 교시별 분반 이름(손으로 적은 것)은 칸에 든 분반을 가리키므로 칸을 따라갑니다.
+      const labels = { ...(state.slotBanLabels?.[slotIndex] ?? {}) };
+      const l1 = labels[roomId1], l2 = labels[roomId2];
+      if (l2 === undefined) delete labels[roomId1]; else labels[roomId1] = l2;
+      if (l1 === undefined) delete labels[roomId2]; else labels[roomId2] = l1;
+
       const next = {
         ...state,
         placement: { ...state.placement, [slotIndex]: row },
-        studentPlacements: { ...(state.studentPlacements ?? {}), [slotIndex]: sp },
+        // 학생 자리를 아직 정하지 않은 교시(7단계)는 비워 둔 채로 둡니다. 빈 {} 를 넣으면
+        // '정해 둔 자리가 없음'이 아니라 '아무도 없음'으로 읽혀 그 교시가 0명이 됩니다.
+        ...(Object.keys(sp).length > 0 ? { studentPlacements: { ...(state.studentPlacements ?? {}), [slotIndex]: sp } } : {}),
+        ...(l1 !== undefined || l2 !== undefined ? { slotBanLabels: { ...(state.slotBanLabels ?? {}), [slotIndex]: labels } } : {}),
       };
       saveStateToIdb(next);
       return next;

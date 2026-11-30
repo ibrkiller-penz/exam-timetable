@@ -138,3 +138,60 @@ describe('예전 저장본(칸 없음)', () => {
     expect(useAppStore.getState().lockedCells).toEqual({});
   });
 });
+
+describe('반 고사실 맞바꾸기', () => {
+  it('두 반의 고사실명·정원·좌석 격자만 바꾸고, 반명·인원과 id 는 그대로 둔다', () => {
+    useAppStore.setState({
+      stages: { ...useAppStore.getState().stages, step2: false },
+      rooms: [
+        { id: 'a', banName: '1반', stuCount: 25, maxClassSize: 25, roomName: '1-1', capacity: 30, cols: 6 },
+        { id: 'b', banName: '2반', stuCount: 27, maxClassSize: 27, roomName: '1-2', capacity: 28 },
+      ],
+    });
+    useAppStore.getState().swapBanRooms('a', 'b');
+    const [a, b] = useAppStore.getState().rooms;
+    expect([a.id, a.banName, a.stuCount, a.roomName, a.capacity, a.cols]).toEqual(['a', '1반', 25, '1-2', 28, undefined]);
+    expect([b.id, b.banName, b.stuCount, b.roomName, b.capacity, b.cols]).toEqual(['b', '2반', 27, '1-1', 30, 6]);
+    useAppStore.getState().swapBanRooms('a', 'b'); // 한 번 더 하면 되돌아온다
+    expect(useAppStore.getState().rooms[0].roomName).toBe('1-1');
+  });
+
+  it('기초정보를 확정했으면 바꾸지 않는다', () => {
+    useAppStore.setState({ stages: { ...useAppStore.getState().stages, step2: true } });
+    expect(() => useAppStore.getState().swapBanRooms('a', 'b')).toThrow();
+    expect(useAppStore.getState().rooms[0].roomName).toBe('1-1');
+  });
+});
+
+describe('교시별 반 고사실 돌리기', () => {
+  it('첫 방과 나머지를 차례로 맞바꾸면 모든 반이 다음 반 교실로 간다 (다른 교시는 그대로)', () => {
+    useAppStore.setState({
+      stages: { ...useAppStore.getState().stages, stage4: false },
+      lockedCells: {},
+      placement: { 1: { r1: '국어-1반', r2: '국어-2반', r3: '국어-3반' }, 2: { r1: '물리-1반' } },
+      studentPlacements: { 1: { '1반-1': 'r1', '2반-1': 'r2', '3반-1': 'r3' }, 2: { '1반-1': 'r1' } },
+    });
+    const ids = ['r1', 'r2', 'r3'];
+    for (let k = 1; k < ids.length; k++) useAppStore.getState().swapSlotRoomOccupants(1, ids[0], ids[k]);
+    const st = useAppStore.getState();
+    expect(st.studentPlacements[1]).toEqual({ '1반-1': 'r2', '2반-1': 'r3', '3반-1': 'r1' });
+    expect(st.placement[1]).toEqual({ r1: '국어-3반', r2: '국어-1반', r3: '국어-2반' });
+    expect(st.studentPlacements[2]).toEqual({ '1반-1': 'r1' });
+  });
+});
+
+describe('맞바꾸기 세부', () => {
+  it('학생 자리를 아직 정하지 않은 교시는 빈 자리표를 만들지 않고, 손으로 적은 분반 이름은 칸을 따라간다', () => {
+    useAppStore.setState({
+      stages: { ...useAppStore.getState().stages, stage4: false },
+      lockedCells: {},
+      placement: { 3: { r1: '국어-1반', r2: '국어-2반' } },
+      studentPlacements: {},
+      slotBanLabels: { 3: { r1: '가' } },
+    });
+    useAppStore.getState().swapSlotRoomOccupants(3, 'r1', 'r2');
+    const st = useAppStore.getState();
+    expect(st.studentPlacements[3]).toBeUndefined();
+    expect(st.slotBanLabels[3]).toEqual({ r2: '가' });
+  });
+});

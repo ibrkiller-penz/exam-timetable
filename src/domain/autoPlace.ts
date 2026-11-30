@@ -470,9 +470,8 @@ export function autoPlaceSlot(
     }
 
     if (!targetRoom && roomFillOrder === 'minMove' && item.dominantBan) {
-      targetRoom = rooms.find(r => 
+      targetRoom = homeRoomFor(rooms, item.dominantBan, r =>
         !lockedCellsRow?.[r.id] &&
-        (r.banName === item.dominantBan || r.roomName === item.dominantBan) &&
         (!newPlacement[i][r.id] || newPlacement[i][r.id] === '') &&
         roomFits(r)
       );
@@ -490,9 +489,8 @@ export function autoPlaceSlot(
 
     if (!targetRoom && item.sortedBans.length > 1) {
       for (const ban of item.sortedBans.slice(1)) {
-        targetRoom = rooms.find(r => 
+        targetRoom = homeRoomFor(rooms, ban, r =>
           !lockedCellsRow?.[r.id] &&
-          (r.banName === ban || r.roomName === ban) &&
           (!newPlacement[i][r.id] || newPlacement[i][r.id] === '') &&
           roomFits(r)
         );
@@ -1643,4 +1641,12 @@ export function shrinkExamRoomToWait(
     shrunkRoom,
     mergedToRoom,
   };
+}
+
+/**
+ * 그 반의 제 교실(조건에 맞는 것). 반명이 같은 방을 먼저, 없을 때만 고사실명이 같은 방.
+ * 반끼리 교실을 맞바꾼 뒤 고사실명이 반명과 같으면 한 반에 집이 둘 생기기 때문입니다.
+ */
+function homeRoomFor(rooms: ExamRoom[], ban: string, ok: (r: ExamRoom) => boolean): ExamRoom | undefined {
+  return rooms.find(r => r.banName === ban && ok(r)) ?? rooms.find(r => r.roomName === ban && ok(r));
 }
