@@ -203,6 +203,7 @@ interface AppStoreActions {
   setExamTimes: (times: ExamTime[]) => void;
   setRooms: (rooms: ExamRoom[]) => void;
   updateRoom: (id: string, partial: Partial<ExamRoom>) => void;
+  swapBanRooms: (idA: string, idB: string) => void;
   generateRooms: (banCount: number, capacity: number, padZero: boolean) => void;
   addRegularRoom: (banName?: string, roomName?: string, capacity?: number) => void;
   addExtraRoom: () => void;
@@ -955,6 +956,29 @@ export const useAppStore = create<AppStore>((set, get) => ({
         }
         return updated;
       });
+      const next = { ...state, rooms: nextRooms };
+      saveStateToIdb(next);
+      return next;
+    });
+  },
+
+  /**
+   * 두 반의 고사실을 통째로 맞바꿉니다 (부정행위 방지로 반을 바꿔 시험 볼 때).
+   * 교실 쪽 속성(고사실명·정원·좌석 격자)만 바꾸고 반 쪽(반명·인원)은 그대로 둡니다.
+   * 배치는 고사실 id 로 묶여 있으므로, 이렇게 하면 그 반 학생 전체가 바뀐 교실로 갑니다.
+   * 기초정보를 확정한 뒤에는 못 바꿉니다. 시간표·배치·응시현황이 고사실명으로 이미 짜여 있습니다.
+   */
+  swapBanRooms: (idA: string, idB: string) => {
+    set(state => {
+      if (state.stages.step2) throw new Error('기초정보가 확정되어 있습니다. 확정을 취소한 뒤 맞바꾸세요.');
+      const a = state.rooms.find(r => r.id === idA);
+      const b = state.rooms.find(r => r.id === idB);
+      if (!a || !b || idA === idB) return state;
+      const place = (r: ExamRoom) => ({
+        roomName: r.roomName, capacity: r.capacity, cols: r.cols, rows: r.rows, layoutDirection: r.layoutDirection,
+      });
+      const pa = place(a), pb = place(b);
+      const nextRooms = state.rooms.map(r => (r.id === idA ? { ...r, ...pb } : r.id === idB ? { ...r, ...pa } : r));
       const next = { ...state, rooms: nextRooms };
       saveStateToIdb(next);
       return next;
