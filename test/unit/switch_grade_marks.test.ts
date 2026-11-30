@@ -162,3 +162,20 @@ describe('반 고사실 맞바꾸기', () => {
     expect(useAppStore.getState().rooms[0].roomName).toBe('1-1');
   });
 });
+
+describe('교시별 반 고사실 돌리기', () => {
+  it('첫 방과 나머지를 차례로 맞바꾸면 모든 반이 다음 반 교실로 간다 (다른 교시는 그대로)', () => {
+    useAppStore.setState({
+      stages: { ...useAppStore.getState().stages, stage4: false },
+      lockedCells: {},
+      placement: { 1: { r1: '국어-1반', r2: '국어-2반', r3: '국어-3반' }, 2: { r1: '물리-1반' } },
+      studentPlacements: { 1: { '1반-1': 'r1', '2반-1': 'r2', '3반-1': 'r3' }, 2: { '1반-1': 'r1' } },
+    });
+    const ids = ['r1', 'r2', 'r3'];
+    for (let k = 1; k < ids.length; k++) useAppStore.getState().swapSlotRoomOccupants(1, ids[0], ids[k]);
+    const st = useAppStore.getState();
+    expect(st.studentPlacements[1]).toEqual({ '1반-1': 'r2', '2반-1': 'r3', '3반-1': 'r1' });
+    expect(st.placement[1]).toEqual({ r1: '국어-3반', r2: '국어-1반', r3: '국어-2반' });
+    expect(st.studentPlacements[2]).toEqual({ '1반-1': 'r1' });
+  });
+});

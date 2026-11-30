@@ -5,6 +5,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { AlertModal } from '../components/AlertModal';
 import { CloudModal } from '../components/CloudModal';
 import { TimetablePreviewModal } from '../components/TimetablePreviewModal';
+import { SlotRoomSwapModal } from '../components/SlotRoomSwapModal';
 import { saveCloudImmediately } from '../domain/firebase';
 import { MSG } from '../domain/messages';
 import { separateRoomFor, SeparateExaminer, isWaitCell, isForbiddenCell, parseWaitCount, Student, ExamRoom, PlacementGrid, PlacementSlot, isExtraRoom, roomsForSlot, capacityForSlot, banLetter, BanLabelStyle, CapacityBasis, CellValue } from '../domain/types';
@@ -237,6 +238,41 @@ export const Step7Placement: React.FC<Step7PlacementProps> = ({ stepMode = 8 }) 
     preview?: (mode: 'ban' | 'student_id') => { rows: SeatingRow[]; unplaced: number; overTotal: number };
   } | null>(null);
   const [alertModal, setAlertModal] = useState<{ isOpen: boolean; message: string; isError?: boolean } | null>(null);
+  const [slotSwapOpen, setSlotSwapOpen] = useState(false);
+  const subjectSummary = useAppStore(s => s.subjectSummary);
+
+  /**
+   * 고른 교시마다 반의 고사실을 바꿉니다. 'pair' 는 두 반 맞바꾸기, 'rotate' 는 모든 반을 한 칸씩
+   * 돌리기(1반→2반 교실 … 마지막 반→1반 교실). 돌리기는 첫 방과 나머지를 차례로 맞바꾸면 됩니다.
+   * 한 방이라도 잠겼거나 배치금지인 교시는 통째로 건너뜁니다. 반만 돌면 엉킵니다.
+   */
+  const handleSlotRoomSwap = (roomIds: string[], slotIndexes: number[], mode: 'pair' | 'rotate') => {
+    pushHistory(mode === 'rotate' ? '반 고사실 돌리기' : '반 고사실 맞바꾸기');
+    let done = 0;
+    const skipped: string[] = [];
+    try {
+      for (const i of slotIndexes) {
+        const st0 = useAppStore.getState();
+        const blocked = roomIds.some(id => st0.lockedCells?.[i]?.[id] || isForbiddenCell(st0.placement[i]?.[id] ?? ''));
+        if (blocked) { skipped.push(placementSlots.find(ps => ps.index === i)?.title ?? `${i}`); continue; }
+        for (let k = 1; k < roomIds.length; k++) swapSlotRoomOccupants(i, roomIds[0], roomIds[k]);
+        done++;
+      }
+    } catch (err) {
+      setAlertModal({ isOpen: true, message: err instanceof Error ? err.message : String(err), isError: true });
+      return;
+    }
+    setSlotSwapOpen(false);
+    const what = mode === 'rotate'
+      ? `모든 반(${roomIds.length}개)의 고사실을 한 칸씩 돌렸습니다`
+      : `${roomIds.map(id => rooms.find(r => r.id === id)?.banName ?? id).join('·')} 고사실을 맞바꿨습니다`;
+    setAlertModal({
+      isOpen: true,
+      message: `${done}개 교시에서 ${what}.` +
+        (skipped.length ? `\n\n잠겼거나 배치금지인 칸이 있어 건너뛴 교시: ${skipped.join(', ')}` : '') +
+        '\n\n반 인원과 교실 정원이 다르면 넘치는 교실이 생길 수 있으니 확인하세요.',
+    });
+  };
   const [cloudModalOpen, setCloudModalOpen] = useState<boolean>(false);
   const [algorithmHelpOpen, setAlgorithmHelpOpen] = useState<boolean>(false);
   /** 분반 이름을 지정할 교시. null이면 닫힘. */
@@ -2260,6 +2296,14 @@ NEIS 분반대로 학생이 모여 앉고, 정원은 고사실 좌석 수를 씁
               <span>🔍 분반 점검</span>
             </button>
             <button
+              onClick={() => setSlotSwapOpen(true)}
+              disabled={isStageLocked}
+              className="px-3 py-2 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 rounded-xl text-[15.5px] font-bold flex items-center gap-1.5 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+              title="공통과목 교시 등 고른 교시에만 두 반의 고사실을 맞바꿉니다 (부정행위 방지)"
+            >
+              <span>⇄ 반 고사실 맞바꾸기</span>
+            </button>
+            <button
               onClick={handleCheckRooms}
               className="px-3 py-2 bg-white hover:bg-gray-50 text-slate-700 border border-gray-300 rounded-xl text-[15.5px] font-bold flex items-center gap-1.5 transition active:scale-95"
               title="교시마다 분반이 정원에 맞는 고사실에 들어가는지 한 번에 봅니다"
@@ -3669,6 +3713,17 @@ NEIS 분반대로 학생이 모여 앉고, 정원은 고사실 좌석 수를 씁
       )}
 
       {/* 배치 규칙 설명 */}
+      {slotSwapOpen && (
+        <SlotRoomSwapModal
+          rooms={rooms}
+          slots={placementSlots}
+          subjectSummary={subjectSummary}
+          totalStudents={students.length}
+          onApply={handleSlotRoomSwap}
+          onClose={() => setSlotSwapOpen(false)}
+        />
+      )}
+
       {algorithmHelpOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6" onClick={() => setAlgorithmHelpOpen(false)}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
